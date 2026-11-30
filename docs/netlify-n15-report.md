@@ -323,3 +323,14 @@ PROBE_URL=https://你的站点.netlify.app npm run probe -- --local
 - 说明：PWA 无传统「下载 APK 按钮」——安装到主屏幕是浏览器行为；与 APK 在同步上等价（同一网址+同一账号走 API/WS 实时同步，已核 `sync-client.ts`）。
 - 验证：`npm run build` 通过；线上 bundle 含 `auth-install`/`more-install`/「安装到主屏幕」文案；`npm test` 85/86（唯一失败仍是 doctor.invalid DNS 泛解析既有问题）。
 - 待用户手机端实测：登录页或「更多 → 安装到主屏幕」按钮是否可见、点击后是否出现安装指引、能否成功装到桌面。
+
+### 10.8 SQLite 跨缩容持久化（2026-11-30 22:26）
+- 需求：用户希望"隔半个月登录一次即可"，不想每次打开都重登。诊断发现根源非 TTL（服务端 session 与 Cookie 均为 30 天，比 15 天更宽松），而是 Netlify 单实例 5 分钟缩容 → 实例本地 SQLite(`/tmp/n15.db`) 连同 session 记录一起销毁 → 冷启动空库 → 判定未登录。`/healthz` uptime 常从 1 秒起印证频繁冷启动。
+- 方案（用户选"登录态+数据都持久"）：站点级 Netlify Blobs 镜像 SQLite。
+  - 新增 `src/services/blob-store.ts`：`restoreDb` 冷启动先下载 `app.db` 覆盖本地并清残留 WAL/SHM；`persistDb` WAL `checkpoint(TRUNCATE)` 后上传整库到 Blob key `app.db`（串行队列防并发）；认证自适应——优先显式 `NETLIFY_SITE_ID`+`NETLIFY_BLOBS_TOKEN`，否则用运行时注入的 `NETLIFY_BLOBS_CONTEXT`。
+  - `netlify/server/index.ts`：onStart 先 restore 再 createDb/migrations；app `onResponse` hook 对写方法 2xx 触发 persist；onShutdown await drained 后最终冲刷。
+  - `src/routes/health.ts`：新增 `/api/v1/blob-status` 诊断端点（仅状态、无敏感信息）。
+  - `package.json` 显式加 `@netlify/blobs@^11.1.12`（原为 CLI 传递依赖，运行时 import 必须显式声明）。
+- 验证：本地往返测试（写→checkpoint→字节→删库→恢复→读）通过，session(15天)与笔记完整恢复；`npm run build` 通过；`npm test` 85/86（唯一失败仍是 doctor.invalid DNS 泛解析既有用例）。
+- 线上（commit `8f6c2b4`，deploy `6b0d87424c971cacba2e9397` ready）：`blob-status` 返回 `mode=auto-context`（Server 运行时确实自动注入 blobs 上下文，无需配 PAT）、`lastError=null`；注册账号→`/auth/me` 200、写笔记→`/api/v1/sync` 可读到，两次写均触发上传（`syncCount=2`）。
+- 待验证：强制实例换新后，用同一 Cookie 访问 `/auth/me` 仍 200 且笔记仍在（证明 restore 生效）。会话 TTL 保持 30 天（≥用户要求的半个月），无需改动。
