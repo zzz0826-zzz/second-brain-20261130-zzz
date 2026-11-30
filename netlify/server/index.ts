@@ -8,15 +8,20 @@ import { applyMigrations } from '../../src/db/migrate';
 import type { AppDb } from '../../src/db/client';
 
 /**
- * Netlify N1.5 平台前提验证入口。
+ * Netlify N2 全量部署入口。
  *
- * 只验证三件事：
- *   1. Fastify 能否作为自建 HTTP server 被 Netlify 托管（监听 process.env.PORT）；
- *   2. /healthz 与 /api/v1/instance（只读接口）能否探到；
- *   3. /ws 握手不带 Cookie 是否返回 401（鉴权生效）。
+ * 与 N1.5 探活版的唯一差异：buildApp 不再传 probeOnly，完整注册所有业务路由、
+ * 动态 manifest 与鉴权。数据库仍为实例本地 SQLite（见下方「已知边界」）。
  *
- * 明确不做的：不注册任何业务路由、不挂静态文件、不挂动态 manifest、不做 SQLite→Postgres 改造。
- * 本阶段数据库仍为 SQLite（实例本地），数据不持久——这是 N1.5 的已知边界，不是上线形态。
+ * 路由分工（Netlify 顺序：Edge → redirect/rewrite → 静态 CDN → Server）：
+ *   - 静态资源（index.html / assets / sw.js / icon / manifest.json）由 web/dist 的 CDN 直接提供；
+ *   - Server 仅接管 path 中声明的 /api/v1/*、/healthz、/manifest.webmanifest、/ws；
+ *   - 前端引用的是 /manifest.webmanifest（动态），CDN 无此静态文件，必然落到 Server。
+ *
+ * 已知边界（上线前必须知晓）：
+ *   - Netlify Server 为单实例、5 分钟无请求即缩容；SQLite 文件在实例本地临时文件系统，
+ *     缩容或重新部署后数据不保留。当前形态可用于功能验证与个人轻量试用，但不等于持久化数据库。
+ *   - 如需数据跨缩容持久，须切换 Netlify Database/外部 Postgres 并改造 createDb —— 不在本次范围。
  */
 
 type DbHandle = ReturnType<typeof createDb>;
@@ -30,7 +35,8 @@ onStart(async () => {
   dbHandle = createDb(config.DATABASE_URL);
   applyMigrations(dbHandle.sqlite);
   appDb = dbHandle.db;
-  app = await buildApp({ config, db: appDb, withStatic: false, probeOnly: true });
+  // 不传 probeOnly → 全量注册业务路由与动态 manifest。
+  app = await buildApp({ config, db: appDb, withStatic: false });
   // Fastify 属于「自建 server」：必须自己 listen，Netlify 通过 upgrade 事件接管 WS。
   const port = Number(process.env.PORT ?? 3000);
   await app.listen({ port, host: '0.0.0.0' });
@@ -62,8 +68,9 @@ onShutdown(async ({ drained }) => {
 });
 
 export const config: NetlifyConfig = {
-  // N1.5 只把探活与 WS 路径交给 Server；静态资源仍由 CDN 提供。
-  path: ['/healthz', '/api/v1/instance', '/ws'],
+  // 全量部署：Server 接管所有业务 API、动态 manifest、健康检查与 WS。
+  // 静态资源由 web/dist 的 CDN 提供，不声明到这里，避免消耗 Server 计算。
+  path: ['/api/v1/*', '/healthz', '/manifest.webmanifest', '/ws'],
   // Early Access 硬约束：min 必须为 0，Free/Personal 的 max 上限为 1。
   scale: { min: 0, max: 1 },
   region: 'cmh',

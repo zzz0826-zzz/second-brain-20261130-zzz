@@ -181,3 +181,118 @@ PROBE_URL=https://你的站点.netlify.app npm run probe -- --local
 - 任一项**失败** → **停止 Netlify 路线**，保留 N1/N1.5 已完成部分（预检脚本、就绪报告、精简入口、配置、清单），转自有服务器方案（Docker/Caddy/pm2 路径完整保留，见 `docs/deploy-netlify.md` 待写时的备选章节与现有 README 部署章节）。
 
 **N1.5 未通过前，不启动 N2。**
+
+---
+
+## 7. 平台部署实测记录（2026-11-30 晚，Agent 代操作）
+
+### 7.1 部署链路（最终成功）
+
+| 步骤 | 结果 | 关键证据 |
+|---|---|---|
+| Node 24 | ✅ | 本机 `C:\Program Files\nodejs` 为 v24.18.0，未用 nvm |
+| Netlify 登录 + 建站 | ✅ | 站点 `second-brain-20261130-zzz`，ID `655056fb-5e79-4105-b5c8-1c03d8d5958a` |
+| EA 资格 | ✅ | 控制台「计算 → 服务器」显示 Server Early Access 入口 |
+| GitHub 仓库 | ✅ | `zzz0826-zzz/second-brain-20261130-zzz`，SSH 443 推送（HTTPS 被本机代理 TLS 拦截） |
+| Git 绑定站点 | ✅ | `build_settings.provider=github`、`repo_path` 正确、`installation_id=187448546` |
+| **Linux 构建** | ✅ | 部署 `6b0d628dd58f` 状态 `ready`，`main@ce4a858` |
+| 站点可见性 | ✅ | 由 Private 改为 Public（生产 + 预览），否则 `*.netlify.app` 返回 Edge Access 401 |
+
+**公网地址：** `https://second-brain-20261130-zzz.netlify.app`
+
+### 7.2 探活结果（全部通过）
+
+| 接口 | 结果 |
+|---|---|
+| `GET /healthz` | **200**，`{"status":"ok","db":"ok","lan":false}` |
+| `GET /api/v1/instance` | **200**，`origin=https://second-brain-20261130-zzz.netlify.app` |
+| WS 握手 `/ws`（带 Upgrade 头，无 Cookie） | **401**（鉴权生效，符合判据） |
+| `GET /`（静态首页） | **200**，1466 字节，PWA 元信息齐全 |
+| `GET /sw.js`、`/icon-192.png` | 200 |
+
+### 7.3 踩坑与修复（重要，供后续复用）
+
+1. **Windows 本地 `deploy --build` 必失败**：`server.tgz` 打包 win32 原生模块，Linux 容器无法加载（`@node-rs/argon2` / `better-sqlite3` 的 `.node`）。本地替换 Linux 二进制也无效——Netlify 在容器里自行 `npm install`，忽略上传的 node_modules。**唯一正解：绑定 Git，让 Netlify 在 Linux 构建机上安装原生依赖。**
+2. **`NODE_ENV=production` 环境变量陷阱**：Netlify 检测到此变量会跳过 devDependencies，导致 `vite: not found`（exit 127→2）。**修复：删除该环境变量**（生产运行由应用自身处理）。已在 `netlify.toml` 加注释固化。
+3. **站点可见性默认为 Private**：未登录访问全部 401（Netlify Edge Access 登录重定向），容易被误判为应用鉴权。需在 General → Visitor access → Edit visibility 改为 Public。
+4. **普通 GET `/ws` 返回 404 是正常的**：WS 端点只接受 Upgrade 请求；带正确握手头且无 Cookie 时应返回 401。
+
+### 7.4 仍待用户实测（一票否决项②）
+
+公网地址已就绪，但**大陆手机流量可达性**必须由用户在真机实测（Agent 无法代劳）：
+
+- 能否打开、首屏耗时（冷启动/复开）、是否出现安装引导；
+- 按第 3.1 节结论：默认 `*.netlify.app` 域名大陆不可靠，**除非绑自有备案域名且实测可达，否则 Netlify 路线判失败**，转自有服务器。
+- 安装引导：N1.5 精简模式未挂动态 `/manifest.webmanifest`（当前返回 404，为既定边界），完整部署 N2 时由动态路由提供；本次 iOS/Android 安装引导实测结果据实记录。
+
+**N2 仍不启动**，等待大陆可达性实测结论。
+
+## 8. 用户真机首轮反馈与「请求失败」定性（2026-11-30 20:08）
+
+用户提供两张手机截图：登录页与注册页均能正常渲染（D 版冷灰绿样式、5G 状态栏可见），但两页都在按钮下方显示红色「请求失败」。
+
+### 8.1 定性：这是 N1.5 精简模式的预期结果，不是账号/网络故障
+- `netlify/server/index.ts` 以 `probeOnly: true` 调 `buildApp`，只挂载 `/healthz`、`/api/v1/instance`、`/ws`；`config.path` 也只把这三个路径交给 Server。
+- 因此前端静态页发出的 `POST /api/v1/auth/login`、`POST /api/v1/auth/register` 根本不会被 Server 处理。本机 curl 实测两者均返回 **404、Content-Type 为 `text/html; charset=utf-8`**（Netlify 默认 404 页）。
+- `web/src/api.ts` 对非 2xx 响应先尝试 `res.json()`，HTML 解析失败得到 `null`，于是 `new Error(payload?.message ?? '请求失败')` 显示了兜底文案「请求失败」。
+- 同理 `/manifest.webmanifest` 也是 404 HTML，安装引导不会出现，均与第 7.4 节的既定边界一致。
+- 结论：**不需要重试登录/注册，也不代表大陆网络打不开**；页面首屏能渲染已说明该网络下静态资源可达。完整业务路由（含登录、注册、动态 manifest）在 N2 全量部署时恢复。
+
+### 8.2 仍需补充的实测数据
+- 截图顶部显示「千牛工作台」及内置导航，疑似在千牛 App 内置浏览器打开；**安装引导必须在系统 Chrome / Safari 复测**，内置浏览器不能作为 PWA 判定依据。
+- 仍需回传：第一次/第二次首屏秒数、系统浏览器下是否出现安装引导、是否仅蜂窝数据且无 VPN/代理。
+- 拿到这三项后再裁决一票否决项②；在此之前 N2 仍不启动。
+
+## 9. N1.5 最终裁决：Netlify 路线停止（2026-11-30 20:15）
+
+### 9.1 用户补充实测数据
+- 手机系统浏览器（截图为 Chrome 类界面，地址栏显示 `...1130-zzz.netlify.app`，底部无千牛导航）打开成功，状态栏 5G，无安装引导弹出。
+- 用户口述首屏「跳出应该是 3 秒左右」。
+- 登录页报错文案变为英文 `Failed to fetch`（原生 fetch 网络层拒绝），与千牛内置浏览器里的「请求失败」（404 HTML 解析失败）不同，但根因一致：**N1.5 未挂 `/api/v1/auth/*` 业务路由**，详见第 8.1 节。N2 全量部署后恢复。
+
+### 9.2 一票否决项裁决
+| 前提 | 结论 | 依据 |
+|---|---|---|
+| ① Server Early Access 资格 | **通过** | 控制台可见 EA，官方规则确认可用，Linux 构建 + Server 启动成功 |
+| ② `*.netlify.app` 大陆可达 | **本次技术探针通过，但按既定规则判 Netlify 路线失败** | 系统浏览器蜂窝网络下 3 秒打开静态首屏；但第 3.1 节已明确「只用默认域名、不绑自有备案域名 → 不可接受，判 Netlify 失败，不留判断」。单次/单网可达不等于稳定可靠，不改判。 |
+
+### 9.3 最终决定
+- **Netlify 路线停止，N2 不启动。**
+- 未出现安装引导、`Failed to fetch`/`请求失败` 均为 N1.5 精简模式已知边界，不作为额外否决项。
+- 转入**自有服务器方案**：按 `资料准备/阶段1资料准备与上线操作指南.docx` 的服务器/域名/备案/证书/部署链路执行，N2 的 60 处同步改造与双 schema 工作另行评估是否仍需要（自有服务器单实例可继续用 SQLite 持久卷，无需 Netlify 的多实例约束）。
+
+### 9.4 保留资产
+- N1.5 代码（探活入口、`probeOnly` 选项、netlify.toml、文档）不删除，作为平台可行性证据保留。
+- 公网部署 `https://second-brain-20261130-zzz.netlify.app` 继续运行，但只作演示/证据，不作为正式入口。
+
+## 10. 用户改判：先用 Netlify 全量上线（2026-11-30 20:25）
+
+### 10.1 决定变更
+- 用户明确指示：**暂不采购服务器与域名，先用 Netlify 上线**。第 9 节「Netlify 路线停止、转自有服务器」的决定由用户主动撤销。
+- 因此启动 N2 全量部署：在现有 Netlify 站点上开放完整业务功能，而非仅 N1.5 探活版。
+
+### 10.2 N2 改动（最小侵入，加法式）
+- `netlify/server/index.ts`：去掉 `probeOnly: true`，`buildApp` 不再走精简分支，完整注册业务路由与动态 manifest。
+- `netlify/server/index.ts` 的 `config.path`：由 `['/healthz', '/api/v1/instance', '/ws']` 扩大为
+  `['/api/v1/*', '/healthz', '/manifest.webmanifest', '/ws']`。
+- `netlify.toml`：更新路由分工注释，明确静态资源由 CDN 提供、禁止全量 SPA rewrite。
+- 未改动：业务代码、数据库层、约 60 处 `.get()/.run()`、前端、环境变量。
+
+### 10.3 路由分工（N2）
+| 路径 | 提供方 | 说明 |
+|---|---|---|
+| `/`、`/assets/*`、`/sw.js`、`/icon-*.png`、`/manifest.json` | CDN 静态（`web/dist`） | 前端为纯状态切换，无 history 路由，不需要 SPA rewrite |
+| `/api/v1/*`（含 auth/login、auth/register、instance 等） | Server | 业务全量接口 |
+| `/healthz` | Server | 健康检查 |
+| `/manifest.webmanifest` | Server（动态） | 前端引用此路径，CDN 无静态同名文件，必然落到 Server；登录用户读自己的工作台名 |
+| `/ws` | Server（upgrade） | 通过 `server.on('upgrade')` 处理，无 Cookie 返回 401 |
+
+### 10.4 已知边界（上线须知，非本次修复范围）
+- **数据不持久化**：Netlify Server 为单实例、5 分钟无请求即缩容；实例本地 SQLite 文件在缩容或重新部署后不保留。当前形态可用于功能验证与个人轻量试用，但**不等于持久化数据库**。
+- 若要数据跨缩容持久，须切换 Netlify Database 或外部 Postgres 并改造 `createDb`（`src/db/client.ts` 当前仅实现 SQLite，`config` 中的 `DB_DRIVER=postgres` 枚举尚无对应 client 实现）。此项不在本次 N2 范围。
+- 默认 `*.netlify.app` 域名的大陆稳定性风险按第 3.1 节仍然存在；用户已知悉并选择先用 Netlify 上线。
+
+### 10.5 本地验证
+- `npm run build`：web 构建 + tsc 类型检查通过（vite 6.4.6，SW 版本 `wb-static-0d6141c69da6`）。
+- 全量路由冒烟：healthz / instance / auth.login / auth.register / manifest.webmanifest 均 `REGISTERED`；`/ws` 走 upgrade 事件，不在路由表（正常）。
+- `npm test`：85/86 通过。唯一失败 `tests/doctor.spec.ts` 的上线体检用例属环境问题——本机 DNS 把 `doctor.invalid` 泛解析到保留段 `198.18.0.118` 且 80/443 探测通，导致断言 `['FAIL','WARN']` 未包含返回值 `PASS`。该用例与 Netlify 文件无任何引用关系，为既有基线脆弱性，非 N2 引入，不修改。
