@@ -18,3 +18,8 @@
 
 # 环境变量在 Netlify 控制台配置（SESSION_SECRET / PUBLIC_ORIGIN / DB_DRIVER / LAN_MODE=false 等），
 # 不写入本文件，也不提交 .env。
+#
+# 重要：不要在 Netlify 平台配置 NODE_ENV=production！
+#   Netlify 检测到 NODE_ENV=production 后，安装依赖时会跳过 devDependencies，
+#   导致 vite / typescript 缺失，构建报 "vite: not found"（exit 127/2）。
+#   生产运行时由应用自身按 NODE_ENV 处理，这里不设置该变量。
