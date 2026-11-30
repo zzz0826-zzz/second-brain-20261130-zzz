@@ -334,3 +334,12 @@ PROBE_URL=https://你的站点.netlify.app npm run probe -- --local
 - 验证：本地往返测试（写→checkpoint→字节→删库→恢复→读）通过，session(15天)与笔记完整恢复；`npm run build` 通过；`npm test` 85/86（唯一失败仍是 doctor.invalid DNS 泛解析既有用例）。
 - 线上（commit `8f6c2b4`，deploy `6b0d87424c971cacba2e9397` ready）：`blob-status` 返回 `mode=auto-context`（Server 运行时确实自动注入 blobs 上下文，无需配 PAT）、`lastError=null`；注册账号→`/auth/me` 200、写笔记→`/api/v1/sync` 可读到，两次写均触发上传（`syncCount=2`）。
 - 待验证：强制实例换新后，用同一 Cookie 访问 `/auth/me` 仍 200 且笔记仍在（证明 restore 生效）。会话 TTL 保持 30 天（≥用户要求的半个月），无需改动。
+
+#### 10.8.1 真实缩容后跨实例恢复验证（2026-11-30 22:35，通过）
+- 等待 5 分钟无请求触发真实缩容后首次请求：
+  - `blob-status`: `restored=true`、`syncCount=0`、`lastSyncAt=null`、`lastError=null`（新实例模块变量重置，且成功从 Blob 恢复）。
+  - `healthz`: `uptime=2`（确认冷启动）。
+  - 上一实例注册的账号 Cookie 调 `/auth/me` → **HTTP 200**（会话跨缩容存活，无需重登）。
+  - 同 Cookie 调 `/api/v1/sync` → 笔记「跨缩容持久化验证笔记」仍在（业务数据跨缩容保留）。
+- 结论：Netlify Server 运行时自动注入 blobs 上下文，`getStore('second-brain-db')` 免显式凭证可用；SQLite 镜像 Blob 方案完整闭环。会话保持 30 天（≥用户要求的半个月），"每次打开都要重登"问题解决。
+- 边界：单实例 max=1、Blob 最终一致（get 已优先 strong consistency）；跨缩容期间的短暂窗口与大规模并发不在个人轻量试用范围。
