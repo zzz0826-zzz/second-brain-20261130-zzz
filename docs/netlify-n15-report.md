@@ -296,3 +296,21 @@ PROBE_URL=https://你的站点.netlify.app npm run probe -- --local
 - `npm run build`：web 构建 + tsc 类型检查通过（vite 6.4.6，SW 版本 `wb-static-0d6141c69da6`）。
 - 全量路由冒烟：healthz / instance / auth.login / auth.register / manifest.webmanifest 均 `REGISTERED`；`/ws` 走 upgrade 事件，不在路由表（正常）。
 - `npm test`：85/86 通过。唯一失败 `tests/doctor.spec.ts` 的上线体检用例属环境问题——本机 DNS 把 `doctor.invalid` 泛解析到保留段 `198.18.0.118` 且 80/443 探测通，导致断言 `['FAIL','WARN']` 未包含返回值 `PASS`。该用例与 Netlify 文件无任何引用关系，为既有基线脆弱性，非 N2 引入，不修改。
+
+### 10.6 部署与公网探活结果（2026-11-30 20:33）
+- 提交 `b9badf8`，SSH 443 推送成功；Netlify 部署 `6b0d6ce12145`，title 即本次 commit，状态 **ready**，约 22 秒构建完成。
+- 公网地址：`https://second-brain-20261130-zzz.netlify.app`
+
+| 检查项 | 结果 |
+|---|---|
+| `/healthz` | 200 `status=ok, db=ok`，响应约 1.1s（冷启动后），uptime 42s |
+| `/api/v1/instance` | 200 `mode=normal, lan=false`，origin 正确 |
+| `/manifest.webmanifest` | 200 `application/manifest+json`，动态读工作台名（**N1.5 为 404，N2 已修复**） |
+| `POST /api/v1/auth/register`（空 body） | 400 `VALIDATION_ERROR` JSON（**N1.5 为 404 HTML，N2 已修复**） |
+| `POST /api/v1/auth/login`（空 body） | 400 `VALIDATION_ERROR` JSON（同上） |
+| 真实注册 | 201，返回 user 记录，`inviteOnly=false`、`emailVerificationEnabled=false`，写库成功 |
+| `/ws` 无 Cookie upgrade | 401（鉴权生效，N1.5 结论延续） |
+| `/`、`/sw.js`、`/icon-192.png` | 均 200，静态资源由 CDN 正常提供 |
+
+- 结论：N1.5 截图中的「请求失败」「Failed to fetch」以及无安装引导，根因（业务路由与动态 manifest 未挂载）已全部消除；**系统浏览器下 PWA 安装引导应在 N2 恢复**，仍需用户手机流量实测确认。
+- 数据仍为实例本地 SQLite，跨缩容不持久（见 10.4），用户已知悉并选择先用 Netlify 上线。
