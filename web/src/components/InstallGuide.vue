@@ -14,7 +14,7 @@ const emit = defineEmits<{
 const DISMISS_KEY = 'wb_install_dismiss_v1';
 const DISMISS_DAYS = 7;
 
-type Platform = 'android' | 'ios' | 'desktop' | 'none';
+type Platform = 'android' | 'ios' | 'desktop' | 'manual' | 'none';
 const platform = ref<Platform>('none');
 const visible = ref(false);
 const ready = ref(false);
@@ -86,8 +86,34 @@ async function install() {
   if (choice.outcome === 'accepted') emit('toast', '正在安装到设备…');
 }
 
+/**
+ * 手动打开安装引导：供「更多 → 安装到主屏幕」等常驻入口调用。
+ * 不依赖 beforeinstallprompt 是否触发——移动端浏览器常常不弹原生事件，
+ * 此时也要让用户看到明确的安装方式（iOS 走分享菜单，Android 走浏览器菜单）。
+ */
+function open(): void {
+  if (isStandalone()) {
+    emit('toast', '已经是安装模式，无需重复安装');
+    return;
+  }
+  emit('availability', true);
+  if (promptEvent) {
+    platform.value = isAndroid() ? 'android' : 'desktop';
+    visible.value = true;
+    return;
+  }
+  if (isIOS()) {
+    platform.value = 'ios';
+    visible.value = true;
+    return;
+  }
+  // 无原生安装事件：显示浏览器菜单的通用指引
+  platform.value = 'manual';
+  visible.value = true;
+}
+
 const title = computed(() => {
-  if (platform.value === 'android') return '安装到主屏幕';
+  if (platform.value === 'android' || platform.value === 'manual') return '安装到主屏幕';
   if (platform.value === 'ios') return '添加到主屏幕';
   if (platform.value === 'desktop') return '安装到桌面';
   return '';
@@ -107,7 +133,7 @@ onUnmounted(() => {
   window.removeEventListener('appinstalled', onAppInstalled);
 });
 
-defineExpose({ install });
+defineExpose({ install, open });
 </script>
 
 <template>
@@ -134,11 +160,14 @@ defineExpose({ install });
           </svg>
         </div>
       </template>
+      <template v-else-if="platform === 'manual'">
+        <p>浏览器未弹出安装提示，请手动操作：点右下角/右上角的<strong>菜单按钮（⋮）</strong>，选择<strong>「安装应用」</strong>或<strong>「添加到主屏幕」</strong>。</p>
+      </template>
       <p v-else-if="platform === 'android'">点击安装，把工作台加到手机主屏幕，像 App 一样全屏使用。</p>
       <p v-else>点击安装，把工作台固定到桌面，打开更方便。</p>
       <div class="ig-actions">
-        <button v-if="platform !== 'ios'" class="ig-primary" data-testid="install-accept" @click="install">立即安装</button>
-        <button class="ig-close" data-testid="install-dismiss" @click="dismiss">{{ platform === 'ios' ? '知道了，7 天内不再提示' : '暂不安装' }}</button>
+        <button v-if="platform === 'android' || platform === 'desktop'" class="ig-primary" data-testid="install-accept" @click="install">立即安装</button>
+        <button class="ig-close" data-testid="install-dismiss" @click="dismiss">{{ platform === 'ios' || platform === 'manual' ? '知道了' : '暂不安装' }}</button>
       </div>
     </div>
   </div>

@@ -349,6 +349,7 @@ const rows = computed<ListRow[]>(() => {
       { id: 'more-data', title: '导入与导出', subtitle: '备份自己的全部记录', color: 'var(--tag-work)', date: '', tag: '数据', target: 'more' as Tab },
       { id: 'more-sessions', title: '设备与账号', subtitle: '会话管理、修改密码', color: 'var(--tag-read)', date: '', tag: '账号', target: 'more' as Tab },
       { id: 'more-pair', title: '手机配对', subtitle: '扫码打开在线工作台', color: 'var(--tag-life)', date: '', tag: '同步', target: 'more' as Tab },
+      { id: 'more-install', title: '安装到主屏幕', subtitle: '像 App 一样全屏使用，离线也能打开', color: 'var(--primary)', date: '', tag: '安装', target: 'more' as Tab },
     ];
   }
   const taskRows = [...syncClient.tasks].filter((t) => t.status !== 'done').slice(0, 4).map((t) => ({
@@ -390,6 +391,7 @@ function selectRow(row: ListRow) {
   else if (row.id === 'more-data') go('more');
   else if (row.id === 'more-sessions') go('more');
   else if (row.id === 'more-pair') pairOpen.value = true;
+  else if (row.id === 'more-install') installGuideRef.value?.open();
   else if (row.target && row.target !== tab.value) go(row.target);
 }
 </script>
@@ -424,6 +426,7 @@ function selectRow(row: ListRow) {
         <li>纸感阅读：衬线标题与低饱和标签</li>
         <li>双链关联：从一条笔记走向另一条</li>
       </ul>
+      <button class="auth-install" data-testid="auth-install" @click="installGuideRef.value?.open()">📲 安装到手机主屏幕</button>
     </aside>
     <Login v-if="view === 'login'" :workspace-name="brandName" @logged-in="onLoggedIn" @go-register="view = 'register'" />
     <Register v-else @logged-in="onLoggedIn" @go-login="view = 'login'" />
@@ -633,6 +636,8 @@ function selectRow(row: ListRow) {
 .auth-intro ul { list-style: none; padding: 0; margin: 24px 0 0; color: var(--muted); font-size: 13px; }
 .auth-intro li { padding: 6px 0 6px 18px; position: relative; }
 .auth-intro li::before { content: ''; position: absolute; left: 0; top: 14px; width: 6px; height: 6px; border-radius: 2px; background: var(--primary); }
+.auth-install { margin-top: 22px; min-height: 40px; padding: 9px 16px; font-size: 13px; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--border); border-radius: var(--radius-2); cursor: pointer; }
+.auth-install:hover { background: var(--primary); color: #fff; }
 .auth-card { margin: 0; }
 @media (max-width: 860px) { .auth-stage { grid-template-columns: 1fr; gap: 12px; padding: 24px 16px; } .auth-intro h1 { font-size: 25px; } .auth-intro ul { display: none; } .auth-intro p { margin-bottom: 0; } }
 
