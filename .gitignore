@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+*.log
+coverage/
+.vite/
+# Netlify CLI 本地状态（netlify link 生成），不提交
+.netlify/
+# Netlify CLI 自动生成的 AI 助手技能，不提交
+.agents/
+# 本地备份与文档中间产物，不提交
+backups/
+output/

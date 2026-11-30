@@ -1,0 +1,10 @@
+[Unit]
+Description=Second Brain daily SQLite backup
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/second-brain
+EnvironmentFile=/opt/second-brain/.env
+Environment=BACKUP_KEEP=14
+ExecStart=/usr/bin/npm run backup

@@ -1,0 +1,41 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: 0.0.0.0
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
+      # Caddy 终止 TLS，应用本身只监听 HTTP
+      FORCE_HTTPS: "false"
+      TRUST_PROXY: "true"
+      SESSION_SECRET: ${SESSION_SECRET:?必须在 .env 中设置 SESSION_SECRET}
+      DATABASE_URL: /app/data/app.db
+      DB_DRIVER: sqlite
+      INVITE_ONLY: ${INVITE_ONLY:-false}
+      INVITE_CODES: ${INVITE_CODES:-}
+    volumes:
+      - app-data:/app/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  app-data:
+  caddy-data:
+  caddy-config:

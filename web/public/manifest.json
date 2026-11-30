@@ -1,0 +1,16 @@
+{
+  "name": "我的工作台 · 个人工作台",
+  "short_name": "我的工作台",
+  "description": "任务、记忆、习惯与复盘的一站式个人工作台",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f6f7",
+  "theme_color": "#3f6e6a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

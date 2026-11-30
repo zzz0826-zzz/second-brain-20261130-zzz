@@ -1,0 +1,20 @@
+# Netlify N1.5 平台前提验证配置
+# 注意：这里只做构建与发布配置；Server 的路由范围与 scale 在 netlify/server/index.ts 的 config 中声明。
+
+[build]
+  command = "npm run build"
+  publish = "web/dist"
+
+# Netlify Server 要求 Node 24+，构建时即校验。
+[build.environment]
+  NODE_VERSION = "24"
+
+# 说明（重要，不要误加 rewrite）：
+#   Netlify 的路由顺序是 Edge → redirect/rewrite → 静态文件 → Server。
+#   因此绝对不要加 "/* /index.html 200" 这类全量 SPA rewrite——它会把所有请求
+#   挡在 Server 之外，导致 /healthz、/ws 与动态 /manifest.webmanifest 全部失效。
+#   Server 入口的 config.path 已显式声明只接管 /healthz、/api/v1/instance、/ws，
+#   其余路径由 web/dist 静态提供；前端 index.html 由静态兜底返回，无需 rewrite。
+
+# 环境变量在 Netlify 控制台配置（SESSION_SECRET / PUBLIC_ORIGIN / DB_DRIVER / LAN_MODE=false 等），
+# 不写入本文件，也不提交 .env。

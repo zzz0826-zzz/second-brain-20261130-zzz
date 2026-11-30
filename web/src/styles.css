@@ -1,0 +1,3 @@
+/* S6 设计系统入口：基础 token + 共享组件 */
+@import './styles/base.css';
+@import './styles/components.css';
