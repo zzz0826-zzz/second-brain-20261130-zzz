@@ -1,0 +1,12 @@
+# 统一文本换行，避免 Windows 提交后 Linux 远端构建出现 CRLF 问题
+* text=auto eol=lf
+
+# 二进制资源保持原样
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.node binary
