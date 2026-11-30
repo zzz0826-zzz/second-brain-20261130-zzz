@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.secondbrain.workspace20261130",
+      "sha256_cert_fingerprints": [
+        "4D:11:09:65:95:4A:15:E5:43:F4:85:2F:C3:F0:E6:54:D1:06:62:8A:14:02:33:4A:E0:F0:4F:B6:B3:59:BE:4D"
+      ]
+    }
+  }
+]
