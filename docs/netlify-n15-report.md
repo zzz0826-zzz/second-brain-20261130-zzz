@@ -314,3 +314,12 @@ PROBE_URL=https://你的站点.netlify.app npm run probe -- --local
 
 - 结论：N1.5 截图中的「请求失败」「Failed to fetch」以及无安装引导，根因（业务路由与动态 manifest 未挂载）已全部消除；**系统浏览器下 PWA 安装引导应在 N2 恢复**，仍需用户手机流量实测确认。
 - 数据仍为实例本地 SQLite，跨缩容不持久（见 10.4），用户已知悉并选择先用 Netlify 上线。
+
+### 10.7 移动端安装入口补强（2026-11-30 20:50）
+- 问题：原「安装」按钮仅在 PC 三栏侧边栏工具网格、且依赖浏览器自动触发 `beforeinstallprompt`；移动端既无侧边栏、浏览器又常不弹原生事件，导致用户反馈「移动端没有可以下载的按钮」。
+- 改动（commit `dc7aaa8`，部署 `6b0d70f9de53` ready）：
+  - `InstallGuide.vue`：新增 `open()` 手动打开方法（绕过 7 天 dismiss 抑制与事件依赖），按平台分派——有 promptEvent 走原生安装、iOS 走分享菜单指引、其余走 `manual` 浏览器菜单（⋮ → 安装应用/添加到主屏幕）指引；`defineExpose` 暴露 `open`。
+  - `App.vue`：登录页 `auth-intro` 加常驻「📲 安装到手机主屏幕」按钮（`data-testid=auth-install`）；「更多」页列表加常驻「安装到主屏幕」行（`more-install`），点击均调用 `installGuideRef.open()`。
+- 说明：PWA 无传统「下载 APK 按钮」——安装到主屏幕是浏览器行为；与 APK 在同步上等价（同一网址+同一账号走 API/WS 实时同步，已核 `sync-client.ts`）。
+- 验证：`npm run build` 通过；线上 bundle 含 `auth-install`/`more-install`/「安装到主屏幕」文案；`npm test` 85/86（唯一失败仍是 doctor.invalid DNS 泛解析既有问题）。
+- 待用户手机端实测：登录页或「更多 → 安装到主屏幕」按钮是否可见、点击后是否出现安装指引、能否成功装到桌面。
